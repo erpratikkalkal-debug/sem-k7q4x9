@@ -19,6 +19,10 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#dedbd2;overscroll-behavior:none;-webkit-text-size-adjust:100%}
 #ink{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #stage{-webkit-touch-callout:none}
+#stage,#stage *{-webkit-user-select:none;user-select:none}
+#stage input{-webkit-user-select:auto;user-select:auto}
+#ink.on{touch-action:none}
+html,body,#stage,#stage *{touch-action:none}
 body{font-family:'Source Sans 3',system-ui,sans-serif;color:var(--ink)}
 button{font:inherit;color:inherit;cursor:pointer}
 .hand{font-family:Kalam,cursive}
@@ -200,6 +204,7 @@ canvas{display:block}
 
 #gate{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:#fdfcf8;
   background-image:linear-gradient(#eaeef4 1px,transparent 1px),linear-gradient(90deg,#eaeef4 1px,transparent 1px);background-size:24px 24px}
+#gate,#gate *{touch-action:manipulation}
 #gate .gb{background:#fff;border:1.5px solid #22314d;border-radius:8px;box-shadow:4px 4px 0 rgba(34,49,77,.12);padding:28px 34px;text-align:center;width:min(380px,86vw)}
 #gate h1{font-family:Kalam,cursive;font-size:30px;margin:0 0 4px;color:#22314d}
 #gate p{margin:0 0 16px;color:#6b7488;font-size:16px}
@@ -208,6 +213,8 @@ canvas{display:block}
 #gate .err{color:#d23b3b;min-height:22px;margin-top:8px;font-size:15px}
 @keyframes shk{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
 #gate .gb.shake{animation:shk .35s}
+
+
 </style>
 </head>
 <body>
@@ -1091,7 +1098,7 @@ function paceNote(){const e=Math.floor((timerOn?performance.now()-tStart:tElapse
   let el=$('#pace');if(!el){el=document.createElement('div');el.id='pace';el.style.cssText='margin-top:4px;font-weight:700';$('#note').appendChild(el);} else if(!el.isConnected)$('#note').appendChild(el);
   if(t==null){el.textContent='(not part of the 10 minutes)';el.style.color='#6b7488';return;}
   const d=e-t;el.textContent=`now ${f(e)} · finish this slide by ${f(t)} `+(d>20?`(${d}s behind)`:'✓');el.style.color=d>20?'#d23b3b':'#2e9a5e';}
-function tickTimer(){paceNote();const e=timerOn?performance.now()-tStart:tElapsed;if(timerOn)tElapsed=e;const s=Math.floor(e/1000);
+function tickTimer(){if($('#note').classList.contains('on'))paceNote();const e=timerOn?performance.now()-tStart:tElapsed;if(timerOn)tElapsed=e;const s=Math.floor(e/1000);
   const el=$('#timer');el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')} / 10:00`;el.classList.toggle('warn',s>=480&&s<600);el.classList.toggle('over',s>=600);}
 
 /* ================= ink (pen / highlighter / eraser) ================= */
@@ -1100,21 +1107,47 @@ let frameOn=true;const FRAMEABLE=new Set(['s2','s3','s5']);
 const key=()=>boardOn?'board':'s'+step+(frameOn&&FRAMEABLE.has(ORDER[step])?'f':'');
 function applyFrame(){$$('.step').forEach(x=>x.classList.toggle('frame',frameOn&&FRAMEABLE.has(x.id)));$('#tFr').classList.toggle('on',frameOn);if(typeof paintInk==='function')paintInk();}
 function toggleFrame(){frameOn=!frameOn;applyFrame();}
-function sizeInk(){const k=(devicePixelRatio||1)*SC;ink.width=Math.round(1280*k);ink.height=Math.round(720*k);ictx.setTransform(k,0,0,k,0,0);paintInk();}
+function sizeInk(){const k=Math.min(2,devicePixelRatio||1)*SC;ink.width=Math.round(1280*k);ink.height=Math.round(720*k);ictx.setTransform(k,0,0,k,0,0);paintInk();}
 function drawStroke(s){if(s.pts.length<1)return;ictx.save();ictx.lineCap='round';ictx.lineJoin='round';ictx.strokeStyle=s.c;ictx.globalAlpha=s.hl?.32:1;
   if(s.hl){ictx.lineWidth=18;ictx.beginPath();s.pts.forEach((p,i)=>i?ictx.lineTo(p[0],p[1]):ictx.moveTo(p[0],p[1]));ictx.stroke();}
   else{for(let i=1;i<s.pts.length;i++){const a=s.pts[i-1],b=s.pts[i];ictx.lineWidth=1.6+2.6*(b[2]||.5);ictx.beginPath();ictx.moveTo(a[0],a[1]);ictx.lineTo(b[0],b[1]);ictx.stroke();}
     if(s.pts.length===1){ictx.fillStyle=s.c;ictx.beginPath();ictx.arc(s.pts[0][0],s.pts[0][1],2.4,0,TAU);ictx.fill();}}
   ictx.restore();}
+let inkRAF=0,drawnTo=0;
+function drawNew(){inkRAF=0;if(!cur||cur.er)return;if(cur.hl){paintInk();return;}
+  const P=cur.pts;if(P.length<2){paintInk();drawnTo=P.length;return;}
+  ictx.save();ictx.lineCap='round';ictx.lineJoin='round';ictx.strokeStyle=cur.c;
+  for(let i=Math.max(1,drawnTo);i<P.length;i++){const a=P[i-1],b=P[i];ictx.lineWidth=1.6+2.6*(b[2]||.5);ictx.beginPath();ictx.moveTo(a[0],a[1]);ictx.lineTo(b[0],b[1]);ictx.stroke();}
+  ictx.restore();drawnTo=P.length;}
+function queueDraw(){if(!inkRAF)inkRAF=requestAnimationFrame(drawNew);}
 function paintInk(){ictx.clearRect(0,0,1280,720);(STROKES[key()]||[]).forEach(drawStroke);if(cur)drawStroke(cur);}
 const pos=e=>{const r=stage.getBoundingClientRect();return [(e.clientX-r.left)/SC,(e.clientY-r.top)/SC,e.pressure||.5];};
 function eraseAt(p){const arr=STROKES[key()]||[];const n=arr.length;STROKES[key()]=arr.filter(s=>!s.pts.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<14));if(STROKES[key()].length!==n)paintInk();}
-ink.addEventListener('pointerdown',e=>{if(!tool)return;ink.setPointerCapture(e.pointerId);const p=pos(e);
-  if(tool==='er'){eraseAt(p);cur={er:true};return;}cur={c:tool==='hi'?'#f2c230':color,hl:tool==='hi',pts:[p]};paintInk();});
-ink.addEventListener('pointermove',e=>{if(!cur)return;const p=pos(e);if(cur.er){eraseAt(p);return;}
-  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];evs.forEach(ev=>cur.pts.push(pos(ev)));paintInk();});
-const endStroke=()=>{if(cur&&!cur.er&&cur.pts.length){(STROKES[key()]=STROKES[key()]||[]).push(cur);}cur=null;paintInk();};
+const INTERACTIVE='button,input,select,textarea,label,a,.tog,.tab,.chip,.abtn,.fbtn,[data-goto],#tools,#nav,#dots,#timer,#topo,#help,#note';
+let curId=null,lastPen=0;
+function underEl(e){ink.style.pointerEvents='none';const el=document.elementFromPoint(e.clientX,e.clientY);ink.style.pointerEvents='';return el;}
+function startStroke(e){curId=e.pointerId;if(e.pointerType==='pen')lastPen=performance.now();try{ink.setPointerCapture(e.pointerId);}catch(_){}
+  const p=pos(e);if(tool==='er'){eraseAt(p);cur={er:true};return;}cur={c:tool==='hi'?'#f2c230':color,hl:tool==='hi',pts:[p]};drawnTo=0;
+  ictx.save();ictx.fillStyle=cur.hl?'rgba(242,194,48,.32)':cur.c;ictx.beginPath();ictx.arc(p[0],p[1],cur.hl?9:2.2,0,TAU);ictx.fill();ictx.restore();}
+ink.addEventListener('pointerdown',e=>{if(!tool)return;
+  if(e.pointerType==='touch'&&performance.now()-lastPen<3000){e.preventDefault();return;}   // palm rejection
+  if(cur)return;                                                                       // one stroke at a time
+  const el=underEl(e);
+  if(el&&el.closest(INTERACTIVE)){                                                     // tap through to buttons / sliders
+    if(el.closest('input[type=range]')){setTool(tool);return;}
+    const btn=el.closest('button,.tab,.chip,[data-goto],#dots i,#timer,a');if(btn){e.preventDefault();btn.click();return;}}
+  e.preventDefault();startStroke(e);});
+ink.addEventListener('pointermove',e=>{if(!cur||e.pointerId!==curId)return;e.preventDefault();if(e.pointerType==='pen')lastPen=performance.now();
+  const p=pos(e);if(cur.er){eraseAt(p);return;}
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];(evs.length?evs:[e]).forEach(ev=>cur.pts.push(pos(ev)));queueDraw();});
+const endStroke=e=>{if(e&&curId!=null&&e.pointerId!==curId)return;if(inkRAF){cancelAnimationFrame(inkRAF);inkRAF=0;}if(cur&&!cur.er&&cur.pts.length){(STROKES[key()]=STROKES[key()]||[]).push(cur);}const hl=cur&&cur.hl;cur=null;curId=null;if(hl)paintInk();else if(drawnTo<2)paintInk();drawnTo=0;};
 ink.addEventListener('pointerup',endStroke);ink.addEventListener('pointercancel',endStroke);
+// block iOS scrolling / Scribble / selection on the writing layer
+['touchstart','touchmove'].forEach(t=>ink.addEventListener(t,e=>{if(tool)e.preventDefault();},{passive:false}));
+// Apple Pencil writes anywhere that is not a control, even if the pen tool is off
+stage.addEventListener('pointerdown',e=>{if(e.pointerType!=='pen'||tool)return;if(e.target.closest(INTERACTIVE))return;
+  e.preventDefault();setTool('pen');startStroke(e);},true);
+stage.addEventListener('touchstart',e=>{const t=e.touches&&e.touches[0];if(t&&t.touchType==='stylus'&&!e.target.closest(INTERACTIVE))e.preventDefault();},{passive:false});
 function setTool(t){tool=tool===t?null:t;ink.classList.toggle('on',!!tool);$('#tPen').classList.toggle('on',tool==='pen');$('#tHi').classList.toggle('on',tool==='hi');$('#tEr').classList.toggle('on',tool==='er');
   $$('.cbtn').forEach(b=>b.classList.toggle('on',tool==='pen'&&b.dataset.c===color));}
 $('#tPen').onclick=()=>setTool('pen');$('#tHi').onclick=()=>setTool('hi');$('#tEr').onclick=()=>setTool('er');
@@ -1144,7 +1177,8 @@ addEventListener('keydown',e=>{
 /* ================= loop ================= */
 function redraw(t){const time=t||performance.now(),id=ORDER[step];
   if(id==='s2')d2(time);else if(id==='sA')dA(time);else if(id==='s4')d4(time);else if(id==='s5')d5();else if(id==='s6')d6(time);}
-function loop(t){redraw(t);tickTimer();requestAnimationFrame(loop);}
+let lastTick=0;
+function loop(t){if(!cur)redraw(t);if(t-lastTick>250){lastTick=t;tickTimer();}requestAnimationFrame(loop);}
 setTopo('buck');fit();requestAnimationFrame(loop);
 </script>
 </body>
